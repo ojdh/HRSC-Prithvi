@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { z } from 'zod';
 import { getUser } from '../../auth';
-import { TEAMS,DEFAULT_TEAMS,TIERS,SCORING_POSITIONS,voteCandidates,scoreLines,scoringOf,MAX_SERIES_DAYS,DELETION_APPROVALS,LOG_LIMIT,nextMatch,incumbentAt,result,snapshot,isPlayed,emptyClub,isReady,isVideoUrl,validDate,weeklyDates,clubToday,type Club,type Day,type Tier,type Team,type DayLogEntry,type Player } from '@/lib/club';
+import { TEAMS,DEFAULT_TEAMS,TIERS,SCORING_POSITIONS,voteCandidates,scoreLines,scoringOf,MAX_SERIES_DAYS,DELETION_APPROVALS,LOG_LIMIT,nextMatch,incumbentAt,result,snapshot,isPlayed,emptyClub,isReady,isVideoUrl,validDate,weeklyDates,clubToday,dropCaptaincy,type Club,type Day,type Tier,type Team,type DayLogEntry,type Player } from '@/lib/club';
 import { db,readClub,saveClub,check,digest,token,role,ClubError } from '@/lib/server-club';
 import {pendingInvite,findInvitation,inviteCookie} from '@/lib/server-invitations';
 import {deleteObject} from '@/lib/r2-budget';
@@ -92,7 +92,7 @@ export async function POST(req:Request){try{
       if(newEmail)check(!emailTaken(club,newEmail),'Another player already uses that email.');
       club.players.push({...input,...(newEmail?{email:newEmail}:{}),id:crypto.randomUUID(),active:true,photo:null});
     }else if(action==='editPlayer'){
-      const {email:newEmail,...input}=details.extend({team,id,email:email.optional()}).refine(...birthPair).parse(body);const p=club.players.find(p=>p.id===input.id&&p.active!==false);check(p,'Active player not found.');Object.assign(p,input);dropCaptaincy(club,p);
+      const {email:newEmail,...input}=details.extend({team,id,email:email.optional()}).refine(...birthPair).parse(body);const p=club.players.find(p=>p.id===input.id&&p.active!==false);check(p,'Active player not found.');check(input.team===p.team,'Use Transfer to move a player to another team.');Object.assign(p,input);
       if(newEmail!==undefined&&newEmail!==(p.email??null)){
         check(!p.userId,'A player’s email can only be changed before they accept their invitation.');
         if(newEmail)check(!emailTaken(club,newEmail,p.id),'Another player already uses that email.');
@@ -100,6 +100,15 @@ export async function POST(req:Request){try{
         // An invited player's Access entry follows their email.
         if(p.accessEmail)access={change:{add:newEmail,remove:p.accessEmail},apply:r=>{p.accessEmail=r.added?newEmail:null;}};
       }
+    }else if(action==='transferPlayer'){
+      // Permanent, or a loan through `until`. Transferring a loaned player to their current team with a date changes the loan's end,
+      // and without one makes the move permanent; a permanent transfer to their home team ends the loan.
+      const input=z.object({playerId:id,team,until:date.nullable()}).parse(body);
+      const p=club.players.find(p=>p.id===input.playerId&&p.active!==false);check(p,'Active player not found.');const home=p.loan?.home??p.team;
+      if(input.until){check(input.team!==home,'A loan must be to a team other than the player’s own.');check(input.until>=clubToday(),'Choose a loan end date from today on.');}
+      else check(input.team!==p.team||p.loan,'This player is already on that team.');
+      club.log=[{id:crypto.randomUUID(),at:new Date().toISOString(),by:actor(me),action:'transferPlayer' as const,player:p.id,from:p.team,to:input.team,...(input.until?{until:input.until}:{})},...(club.log??[])].slice(0,LOG_LIMIT);
+      p.team=input.team;if(input.until)p.loan={home,until:input.until};else delete p.loan;dropCaptaincy(club,p);
     }else if(action==='archivePlayer'||action==='restorePlayer'){
       const playerId=id.parse(body.playerId);const p=club.players.find(p=>p.id===playerId);check(p,'Player not found.');check(p.userId!==club.adminId,'The organiser cannot remove their own profile.');
       if(action==='archivePlayer'){
@@ -265,8 +274,6 @@ function record(club:Club,by:string,action:DayLogEntry['action'],day:Day,details
 }
 // Deletes the day once the owner has approved or enough current admins have. Approvals from people who are no
 // longer admins do not count. Returns the removed day so its ballots and clip can be cleaned up after saving.
-// A captain who leaves their team or the active roster stops being its captain.
-function dropCaptaincy(club:Club,p:Player){for(const t of TEAMS)if(club.teams[t].captain===p.id&&(p.active===false||p.team!==t))delete club.teams[t].captain;}
 function settleDeletion(club:Club,day:Day,by:string){
   const ownerId=club.players.find(p=>p.userId===club.adminId)?.id;
   const current=day.deletion!.approvals.filter(pid=>pid===ownerId||club.admins.includes(pid)&&club.players.some(p=>p.id===pid&&p.active!==false));

@@ -15,7 +15,9 @@ export type ScoringPosition=typeof SCORING_POSITIONS[number];
 export const TIERS=[1,2,3,4,5] as const;
 export type Tier=typeof TIERS[number];
 // email is admin-set on an unclaimed player; accessEmail is the email the app added to the club-members Access group.
-export type Player = {id:string;name:string;team:Team;birthYear?:number|null;birthMonth?:number|null;height:number|null;position:string;number?:number|null;district?:string|null;active?:boolean;photo:string|null;highlights?:Highlight[];userId?:string;inviteHash?:string;legacyInviteHash?:string;inviteToken?:string;linked?:boolean;email?:string|null;accessEmail?:string|null;tier?:Tier|null;scoringPosition?:ScoringPosition|null};
+export type Player = {id:string;name:string;team:Team;birthYear?:number|null;birthMonth?:number|null;height:number|null;position:string;number?:number|null;district?:string|null;active?:boolean;photo:string|null;highlights?:Highlight[];userId?:string;inviteHash?:string;legacyInviteHash?:string;inviteToken?:string;linked?:boolean;email?:string|null;accessEmail?:string|null;tier?:Tier|null;scoringPosition?:ScoringPosition|null;loan?:Loan};
+// A temporary transfer: the player plays for their current team through `until` (club-local YYYY-MM-DD), then returns to `home`.
+export type Loan = {home:Team;until:string};
 export type Goal = {team:Team;scorer:string|null;assist:string|null;ownGoal:boolean};
 // Each playing team's goalkeeper for one game, by player id; games recorded before keepers existed have none.
 export type Keepers = Partial<Record<Team,string>>;
@@ -31,12 +33,14 @@ export const DELETION_APPROVALS=3;
 export type RoundSnapshot = Pick<Round,'a'|'b'|'scoreA'|'scoreB'|'winner'|'exit'|'goals'|'keepers'>;
 export type DayLogAction = 'editRound'|'undoRound'|'insertRound'|'addAttendee'|'removeAttendee'|'requestDayDeletion'|'approveDayDeletion'|'cancelDayDeletion'|'deleteDay';
 export type BoardLogAction = 'removePost'|'removeComment'|'removeMessage';
-export type LogAction = DayLogAction|BoardLogAction;
+export type LogAction = DayLogAction|BoardLogAction|'transferPlayer';
 // Admin-only history of corrections and deletions, newest first. by and player are player ids; date keeps an entry readable once its day is gone.
 export type DayLogEntry = {id:string;at:string;by:string;action:DayLogAction;dayId:string;date:string;roundId?:string;player?:string;before?:RoundSnapshot;after?:RoundSnapshot};
 // An admin removing someone else's board post, board comment or chat message. author is a player id; the text is never kept.
 export type BoardLogEntry = {id:string;at:string;by:string;action:BoardLogAction;team:Team;author:string};
-export type LogEntry = DayLogEntry|BoardLogEntry;
+// An admin moving a player between teams: permanently, or on loan through `until`. player is a player id.
+export type TransferLogEntry = {id:string;at:string;by:string;action:'transferPlayer';player:string;from:Team;to:Team;until?:string};
+export type LogEntry = DayLogEntry|BoardLogEntry|TransferLogEntry;
 export const LOG_LIMIT=500;
 // Team boards: each team's private discussion. Authors are player ids, created times are unix milliseconds,
 // and reactions map an emoji to the players who chose it.
@@ -142,6 +146,14 @@ export function weeklyDates(from:string,to:string){const dates:string[]=[];for(c
 // Whole years since a birth year and month (1-12) as of `today` (YYYY-MM-DD). Only the month is known, so the birthday counts as reached from the first of its month.
 export function ageFrom(year:number|null|undefined,month:number|null|undefined,today:string){if(!year||!month)return null;const [y,m]=today.split('-').map(Number);return y-year-(m<month?1:0);}
 export function isBirthMonth(p:Pick<Player,'birthMonth'>,today:string){return !!p.birthMonth&&Number(today.slice(5,7))===p.birthMonth;}
+// A captain who leaves their team or the active roster stops being its captain.
+export function dropCaptaincy(club:Pick<Club,'teams'>,p:Player){for(const t of TEAMS)if(club.teams[t].captain===p.id&&(p.active===false||p.team!==t))delete club.teams[t].captain;}
+// Sends every player whose loan ended before `today` back to their home team, and returns how many went back.
+export function returnLoans(club:Pick<Club,'teams'|'players'>,today:string){
+  let returned=0;
+  for(const p of club.players)if(p.loan&&p.loan.until<today){p.team=p.loan.home;delete p.loan;dropCaptaincy(club,p);returned++;}
+  return returned;
+}
 export function clubToday(){return new Date().toLocaleDateString('en-CA',{timeZone:'America/Edmonton'});}
 // Today's match day, else the next upcoming one, else the most recent.
 export function currentDay(days:Day[],today:string){const sorted=[...days].sort((a,b)=>a.date.localeCompare(b.date));return sorted.find(d=>d.date>=today)??sorted.at(-1);}
