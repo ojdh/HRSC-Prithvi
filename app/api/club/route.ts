@@ -70,7 +70,7 @@ export async function POST(req:Request){try{
     return response({ok:true});
   }
   check(body.revision===revision,'The club was updated. Refresh before saving this change.',409);
-  let extra:Record<string,unknown>={},deleted:Day|undefined;let access:{change:AccessChange;apply:(r:AccessResult)=>void}|undefined;
+  let extra:Record<string,unknown>={},deleted:Day|undefined,reset:Day|undefined;let access:{change:AccessChange;apply:(r:AccessResult)=>void}|undefined;
   if(action==='claim'){
     check(!me,'This account already has a player profile. Sign out and sign in with the invited player’s email.');
     const p=await findInvitation(club,z.string().min(20).max(150).parse(body.token||pendingInvite(req)));check(p&&!p.userId,'This invitation has already been used or is unavailable. Ask your organiser for the current link.');p.userId=user.userId;delete p.inviteHash;delete p.legacyInviteHash;delete p.inviteToken;
@@ -223,13 +223,18 @@ export async function POST(req:Request){try{
       const day=club.days.find(d=>d.id===body.dayId);check(day,'Match day not found.');check(action==='closePoll'||isReady(day),'Set attendance and opening teams first.');check(action==='closePoll'||day.date<=clubToday(),'Voting opens on or after the match day.');check(day.poll===(action==='openPoll'?'ready':'open'),'Voting has already changed.');day.poll=action==='openPoll'?'open':'closed';
       // Closing freezes each attending player's position and tier, so later changes leave this day's scores alone.
       if(day.poll==='closed')day.scoring=Object.fromEntries(day.roster.map(r=>[r.id,scoringOf(club.players.find(p=>p.id===r.id)!)]));
+    }else if(action==='resetVoting'){
+      // Deletes every player-of-the-day and fair-play vote for the day and returns it to not opened; the owner alone can.
+      check(owner,'Only the club owner can reset voting.',403);
+      const day=club.days.find(d=>d.id===body.dayId);check(day,'Match day not found.');check(day.poll!=='ready','Voting has not opened for this match day.');
+      day.poll='ready';delete day.scoring;record(club,actor(me),'resetVoting',day);reset=day;
     }else if(action==='setMatchVideo'){
       const day=club.days.find(d=>d.id===body.dayId);check(day,'Match day not found.');day.videoUrl=videoUrl.parse(body.videoUrl)||null;
     }else if(action==='setRoundVideo'){
       const input=z.object({dayId:id,roundId:id,videoUrl}).parse(body);const round=club.days.find(d=>d.id===input.dayId)?.rounds.find(r=>r.id===input.roundId);check(round,'Round not found.');round.videoUrl=input.videoUrl||null;
     }else throw new ClubError('Unknown action.');
   }
-  if(access)await saveClubWithAccess(club,revision,access.change,access.apply);else await saveClub(club,revision);
+  if(reset)await saveClubClearingVotes(club,revision,reset.id);else if(access)await saveClubWithAccess(club,revision,access.change,access.apply);else await saveClub(club,revision);
   if(deleted){
     await db().batch(['ballots','vote_receipts','fair_play_ballots','fair_play_receipts'].map(table=>db().prepare(`DELETE FROM ${table} WHERE day=?`).bind(deleted.id)));
     if(deleted.videoKey)await deleteObject(deleted.videoKey);
@@ -237,6 +242,14 @@ export async function POST(req:Request){try{
   const reply=response({ok:true,...extra,...(deleted?{deleted:true}:{})});if(action==='claim')reply.headers.set('Set-Cookie',inviteCookie('',new URL(req.url).protocol==='https:'));return reply;
 }catch(e){return fail(e);}}
 // Stores one voter's receipt and their anonymous ballots together, only if the club has not changed since it was read.
+// Saves the club and deletes the day's ballots and receipts in one transaction; the deletes run only if the save did.
+async function saveClubClearingVotes(club:Club,revision:number,dayId:string){
+  const [saved]=await db().batch([
+    db().prepare('UPDATE club SET data=?,revision=revision+1 WHERE id=1 AND revision=?').bind(JSON.stringify(club),revision),
+    ...['ballots','vote_receipts','fair_play_ballots','fair_play_receipts'].map(table=>db().prepare(`DELETE FROM ${table} WHERE day=? AND EXISTS (SELECT 1 FROM club WHERE id=1 AND revision=?)`).bind(dayId,revision+1)),
+  ]);
+  check(saved.meta.changes===1,'Someone just updated the club. Refresh and try again.',409);
+}
 async function castBallots(receipts:'vote_receipts'|'fair_play_receipts',ballots:'ballots'|'fair_play_ballots',dayId:string,voter:string,picks:string[],revision:number){
   try{
     // Each ballot is stored only if the statement before it stored a row, so the receipt and every ballot land together.
