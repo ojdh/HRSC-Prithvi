@@ -692,6 +692,18 @@ try{
   await success('cancelDayDeletion',{dayId:lateDay},'black-user');
   ok(!(await dayOf(lateDay)).deletion&&(await get()).data.log[0].action==='cancelDayDeletion','any admin can withdraw a deletion request');
   ok((await post('approveDayDeletion',{dayId:lateDay},'red-user')).status===400,'a withdrawn request cannot be approved');
+  // Reset voting: the owner alone deletes a day's votes and returns it to not opened, in one transaction with the save.
+  const votedDay=(await get()).data.days.find(d=>d.id===dayId);assert.notEqual(votedDay.poll,'ready');
+  const ballotsFor=async table=>(await (await mf.getD1Database('DB')).prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE day=?`).bind(dayId).first('n'));
+  ok(await ballotsFor('vote_receipts')>0,'reset fixture: the day has votes');
+  ok((await post('resetVoting',{dayId},'black-user')).status===403,'only the owner can reset voting');
+  await success('resetVoting',{dayId});
+  const resetDay=(await get()).data.days.find(d=>d.id===dayId);
+  ok(resetDay.poll==='ready'&&!resetDay.scoring&&(await get()).data.log[0].action==='resetVoting','reset returns voting to not opened, clears frozen scoring and is logged');
+  ok((await Promise.all(['ballots','vote_receipts','fair_play_ballots','fair_play_receipts'].map(ballotsFor))).every(n=>n===0),'reset deletes every vote for the day');
+  ok((await post('resetVoting',{dayId})).status===400,'voting that has not opened cannot be reset');
+  await success('openPoll',{dayId});await success('vote',{dayId,candidates:[red.id,black.id,white.id]});
+  ok(await ballotsFor('vote_receipts')===1,'a reset day can be voted on again');
   await success('requestDayDeletion',{dayId});
   ok(!await dayOf(dayId)&&await rowsFor('ballots',dayId)===0&&await rowsFor('vote_receipts',dayId)===0,'the owner alone deletes a played matchday');
   const tight=new Miniflare({...workerOptions,bindings:{...accessBindings,...budget({storage:pngBytes.length+clipBytes.length,classA:4,classB:1})}});
