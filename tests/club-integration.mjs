@@ -226,9 +226,38 @@ try{
   ok((await post('setCaptain',{team:'red',playerId:absent.id})).status===400,'a captain must be on that team\'s roster');
   await success('setCaptain',{team:'red',playerId:red.id});
   const redNow=(await get()).data.players.find(p=>p.id===red.id);
-  await success('editPlayer',{...fields,id:red.id,name:redNow.name,team:'black'});
+  ok((await post('editPlayer',{...fields,id:red.id,name:redNow.name,team:'black'})).status===400,'editing a player cannot change their team');
+  // Transfers: admins move a player for good, or on loan through a last day, after which they return home.
+  const clubDate=new Date().toLocaleDateString('en-CA',{timeZone:'America/Edmonton'});
+  const playerNow=async(pid=red.id)=>(await get()).data.players.find(p=>p.id===pid);
+  ok((await post('transferPlayer',{playerId:red.id,team:'black',until:null},'black-user')).status===403,'players cannot transfer anyone');
+  ok((await post('transferPlayer',{playerId:red.id,team:'red',until:null})).status===400,'a transfer must change the team');
+  ok((await post('transferPlayer',{playerId:red.id,team:'black',until:'2020-01-01'})).status===400,'a loan cannot end in the past');
+  await success('transferPlayer',{playerId:red.id,team:'black',until:clubDate});
+  let transferred=await playerNow();
+  ok(transferred.team==='black'&&transferred.loan?.home==='red'&&transferred.loan.until===clubDate,'an admin loans a player to another team');
   ok(await captainOf('red')===null,'moving the captain to another team clears the captaincy');
-  await success('editPlayer',{...fields,id:red.id,name:redNow.name,team:'red'});
+  ok((await post('transferPlayer',{playerId:red.id,team:'red',until:clubDate})).status===400,'a loan cannot be to the player\'s home team');
+  await success('transferPlayer',{playerId:red.id,team:'white',until:clubDate});
+  transferred=await playerNow();ok(transferred.team==='white'&&transferred.loan.home==='red','a loaned player moves on with the same home team');
+  await success('transferPlayer',{playerId:red.id,team:'red',until:null});
+  transferred=await playerNow();ok(transferred.team==='red'&&!transferred.loan,'a permanent move home ends the loan');
+  await success('transferPlayer',{playerId:red.id,team:'black',until:null});
+  transferred=await playerNow();ok(transferred.team==='black'&&!transferred.loan,'an admin transfers a player for good');
+  const transfers=(await get()).data.log.filter(e=>e.action==='transferPlayer');
+  ok(transfers.length===4&&transfers[0].from==='red'&&transfers[0].to==='black'&&!transfers[0].until&&transfers[3].until===clubDate&&transfers.every(e=>e.player===red.id&&e.by===owner.id),'every transfer is in the edit log');
+  ok(!('log' in (await get('black-user')).data),'players never see the transfer log');
+  // A loan whose last day has passed: the player shows on their home team at once, and the daily cron saves it.
+  await success('transferPlayer',{playerId:red.id,team:'red',until:null});
+  await success('transferPlayer',{playerId:red.id,team:'white',until:clubDate});
+  const clubRow=await (await mf.getD1Database('DB')).prepare('SELECT revision,data FROM club WHERE id=1').first();
+  const lapsed=JSON.parse(clubRow.data);lapsed.players.find(p=>p.id===red.id).loan.until='2020-01-01';
+  await (await mf.getD1Database('DB')).prepare('UPDATE club SET data=? WHERE id=1').bind(JSON.stringify(lapsed)).run();
+  transferred=(await get('black-user')).data.players.find(p=>p.id===red.id);ok(transferred.team==='red'&&!transferred.loan,'a player is back on their home team the day after their loan');
+  assert.equal((await (await mf.getWorker()).scheduled({cron:'17 9 * * *'})).outcome,'ok');
+  const savedRow=await (await mf.getD1Database('DB')).prepare('SELECT revision,data FROM club WHERE id=1').first();
+  const saved=JSON.parse(savedRow.data).players.find(p=>p.id===red.id);
+  ok(savedRow.revision===clubRow.revision+1&&saved.team==='red'&&!saved.loan,'the daily cron saves the return');
   // Scheduling: weekly series and one-off days, each with a time; set up on the day.
   const slot={start:'18:00',end:'19:30'};
   const series=await success('addDays',{from:'2026-09-13',to:'2026-11-29',...slot});
