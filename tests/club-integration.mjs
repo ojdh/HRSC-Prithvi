@@ -171,6 +171,7 @@ try{
   await success('archivePlayer',{playerId:red.id});
   state=(await get()).data;ok(state.players.find(p=>p.id===red.id).active===false&&state.days[0].rounds[0].goals.length===3,'archive preserves historical goals');
   ok((await post('vote',{dayId,candidates:[black.id,white.id]},'red-user')).status===400,'archived player cannot vote');
+  const removedView=(await get('red-user')).data;ok(removedView.me===red.id&&removedView.days.length>0&&removedView.players.length>0,'a removed player who can sign in still sees the club\'s records');
   await success('restorePlayer',{playerId:red.id});
   ok((await get('red-user')).data.me===red.id,'restored player keeps account');
   // Admins: only the owner grants or removes admin rights.
@@ -817,6 +818,11 @@ try{
     ok((await call('restorePlayer',{playerId:overlapPlayer.id})).status===200,'overlap player restored');
     ok((await call('invite',{playerId:overlapPlayer.id})).status===200&&groupEmails().includes('overlap@example.com'),'an abandoned lock expires');
     ok((await call('archivePlayer',{playerId:overlapPlayer.id})).status===200,'overlap player archived');
+    // A removed player can keep their sign-in: the app leaves their Access email alone.
+    ok((await call('restorePlayer',{playerId:overlapPlayer.id})).status===200&&(await call('invite',{playerId:overlapPlayer.id})).status===200&&groupEmails().includes('overlap@example.com'),'keep-sign-in fixture: invited again');
+    cfApi.calls=[];
+    ok((await call('archivePlayer',{playerId:overlapPlayer.id,keepSignIn:true})).status===200&&cfApi.calls.length===0&&groupEmails().includes('overlap@example.com')&&(await read()).players.find(p=>p.id===overlapPlayer.id).accessEmail==='overlap@example.com','a removed player can keep their sign-in');
+    ok((await call('restorePlayer',{playerId:overlapPlayer.id})).status===200&&(await call('archivePlayer',{playerId:overlapPlayer.id})).status===200&&!groupEmails().includes('overlap@example.com'),'removing without keeping sign-in still ends it');
     // Archiving removes only the email the app added.
     cfApi.calls=[];
     ok((await call('archivePlayer',{playerId:syncedPlayer.id})).status===200,'admin archives an invited player');
