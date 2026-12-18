@@ -33,14 +33,19 @@ export const DELETION_APPROVALS=3;
 export type RoundSnapshot = Pick<Round,'a'|'b'|'scoreA'|'scoreB'|'winner'|'exit'|'goals'|'keepers'>;
 export type DayLogAction = 'editRound'|'undoRound'|'insertRound'|'addAttendee'|'removeAttendee'|'requestDayDeletion'|'approveDayDeletion'|'cancelDayDeletion'|'deleteDay'|'resetVoting';
 export type BoardLogAction = 'removePost'|'removeComment'|'removeMessage';
-export type LogAction = DayLogAction|BoardLogAction|'transferPlayer';
+export type LogAction = DayLogAction|BoardLogAction|'transferPlayer'|'startLeague';
 // Admin-only history of corrections and deletions, newest first. by and player are player ids; date keeps an entry readable once its day is gone.
 export type DayLogEntry = {id:string;at:string;by:string;action:DayLogAction;dayId:string;date:string;roundId?:string;player?:string;before?:RoundSnapshot;after?:RoundSnapshot};
 // An admin removing someone else's board post, board comment or chat message. author is a player id; the text is never kept.
 export type BoardLogEntry = {id:string;at:string;by:string;action:BoardLogAction;team:Team;author:string};
 // An admin moving a player between teams: permanently, or on loan through `until`. player is a player id.
 export type TransferLogEntry = {id:string;at:string;by:string;action:'transferPlayer';player:string;from:Team;to:Team;until?:string};
-export type LogEntry = DayLogEntry|BoardLogEntry|TransferLogEntry;
+// The owner starting a new league. league is its name.
+export type LeagueLogEntry = {id:string;at:string;by:string;action:'startLeague';league:string};
+export type LogEntry = DayLogEntry|BoardLogEntry|TransferLogEntry|LeagueLogEntry;
+// A league, oldest first in Club.leagues. start is the club-local date of its first matchday; a matchday belongs to the last league
+// that started on or before its date. teams copies the teams as they were when the league ended, so past results keep their names.
+export type League = {id:string;name:string;start:string;teams?:Record<Team,TeamInfo>};
 export const LOG_LIMIT=500;
 // Team boards: each team's private discussion. Authors are player ids, created times are unix milliseconds,
 // and reactions map an emoji to the players who chose it.
@@ -62,15 +67,19 @@ export const CHAT_LIMITS={message:1000,page:50,window:500} as const;
 export type ChatMessage={id:string;author:string;body:string;image:string|null;createdAt:number};
 export type ChatPage={version:number;refreshIn:number}&({unchanged:true}|{unchanged?:undefined;messages:ChatMessage[];next:string|null});
 // adminId is the owner's account: the only person who can grant or remove admin rights. admins and fairPlayVoters hold player ids.
-export type Club = {adminId:string;admins:string[];fairPlayVoters?:string[];teams:Record<Team,TeamInfo>;players:Player[];days:Day[];log?:LogEntry[]};
+export type Club = {adminId:string;admins:string[];fairPlayVoters?:string[];teams:Record<Team,TeamInfo>;players:Player[];days:Day[];log?:LogEntry[];leagues?:League[]};
 // A vote's participation count, whether the visitor has voted, and the tally once voting closes, highest first.
 // Player-of-the-day tallies reach admins only; everyone gets that day's score lines once voting closes.
 export type PollResult = {count:number;voted:boolean;tally:{candidate:string;votes:number}[]};
 // One player's line for a closed day. conceded is null for players whose goals conceded don't count.
 export type CombinedScore = {candidate:string;score:number;games:number;goals:number;assists:number;conceded:number|null;points:number;votes:number};
 // fairPlayVoters is the whole list for admins, and for anyone else only themselves if they are one.
-export type PublicClub = {invitation?:{name:string;team:Team};players:Player[];days:Day[];revision:number;initialized:boolean;isAdmin:boolean;isOwner:boolean;owner:string|null;admins:string[];fairPlayVoters:string[];teams:Record<Team,TeamInfo>;me:string|null;log?:LogEntry[];polls:Record<string,PollResult&{fairPlay:PollResult;scores?:CombinedScore[]}>};
+export type PublicClub = {invitation?:{name:string;team:Team};players:Player[];days:Day[];leagues?:League[];revision:number;initialized:boolean;isAdmin:boolean;isOwner:boolean;owner:string|null;admins:string[];fairPlayVoters:string[];teams:Record<Team,TeamInfo>;me:string|null;log?:LogEntry[];polls:Record<string,PollResult&{fairPlay:PollResult;scores?:CombinedScore[]}>};
 export const emptyClub:PublicClub={players:[],days:[],revision:0,initialized:false,isAdmin:false,isOwner:false,owner:null,admins:[],fairPlayVoters:[],teams:DEFAULT_TEAMS,me:null,polls:{}};
+// A club that has never started a second league has one, holding every matchday.
+export function leaguesOf(leagues:League[]|undefined):League[]{return leagues?.length?leagues:[{id:'first',name:'League 1',start:''}];}
+export function leagueOf(leagues:League[],date:string){return leagues.findLast(l=>l.start<=date)??leagues[0];}
+export function leagueDays<D extends Pick<Day,'date'>>(leagues:League[],league:League,days:D[]){return days.filter(d=>leagueOf(leagues,d.date).id===league.id);}
 // Teams with no attending player among `ids`: a matchday needs all three teams present.
 export function teamsWithout(ids:string[],players:{id:string;team:Team}[]){return TEAMS.filter(t=>!players.some(p=>p.team===t&&ids.includes(p.id)));}
 // Active players attending a day: who can be voted for, in either vote.

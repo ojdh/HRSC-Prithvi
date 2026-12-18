@@ -1351,5 +1351,25 @@ try{
     const legacyPlayerView=await (await oldClub.dispatchFetch(origin+'/api/club',{headers:await headers('aged-user')})).json();
     ok(legacyPlayerView.days.length===3&&legacyPlayerView.days.every(d=>!('scoring' in d)),'players never receive a matchday\'s frozen positions and tiers');
   }finally{await oldClub.dispose()}
+  // Leagues: the owner ends the current league and starts the next, reshuffling every active player in one save.
+  const beforeLeague=(await get()).data,activeIds=beforeLeague.players.filter(p=>p.active!==false).map(p=>p.id);
+  const reshuffle=Object.fromEntries(activeIds.map((pid,i)=>[pid,['red','black','white'][i%3]]));
+  const newLeague={name:'League 2',previousName:'League 1',start:'2099-01-04',teams:reshuffle};
+  ok((beforeLeague.leagues??[]).length===0,'a club starts with no leagues stored');
+  ok((await post('startLeague',newLeague,'black-user')).status===403,'only the owner can start a league');
+  ok((await post('startLeague',{...newLeague,previousName:undefined})).status===400,'the first new league names the one that is ending');
+  ok((await post('startLeague',{...newLeague,start:'2020-01-05'})).status===400,'a league cannot start before a matchday that is set up');
+  ok((await post('startLeague',{...newLeague,teams:Object.fromEntries(activeIds.slice(1).map(pid=>[pid,reshuffle[pid]]))})).status===400,'every active player needs a team');
+  ok((await post('startLeague',{...newLeague,teams:Object.fromEntries(activeIds.map(pid=>[pid,'red']))})).status===400,'every team needs a player');
+  await success('setCaptain',{team:reshuffle[owner.id],playerId:owner.id});
+  await success('startLeague',newLeague);
+  const afterLeague=(await get('black-user')).data;
+  ok(afterLeague.leagues.length===2&&afterLeague.leagues[0].name==='League 1'&&afterLeague.leagues[1].name==='League 2'&&afterLeague.leagues[1].start==='2099-01-04','both leagues are stored, oldest first');
+  ok(JSON.stringify(Object.keys(afterLeague.leagues[0].teams.red).sort())===JSON.stringify(['color','letter','motto','name'])&&afterLeague.leagues[0].teams.black.name===beforeLeague.teams.black.name&&!afterLeague.leagues[1].teams,'the ending league keeps a copy of its team names, without photos or captains');
+  ok(afterLeague.players.filter(p=>activeIds.includes(p.id)).every(p=>p.team===reshuffle[p.id]&&!p.loan),'every active player is on their new team');
+  ok(['red','black','white'].every(t=>!afterLeague.teams[t].captain),'starting a league clears the captaincies');
+  ok(JSON.stringify(afterLeague.days)===JSON.stringify((await get('black-user')).data.days)&&afterLeague.days.length===beforeLeague.days.length,'past matchdays are untouched');
+  ok((await get()).data.log[0].action==='startLeague'&&(await get()).data.log[0].league==='League 2','starting a league is in the edit log');
+  ok((await post('startLeague',{...newLeague,name:'League 3'})).status===400,'the next league must start after the current one');
   console.log(JSON.stringify({passed:checks,productionDataTouched:false}));
 }finally{await mf.dispose()}

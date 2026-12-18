@@ -33,7 +33,7 @@ export async function GET(req:Request){try{
   const polls=Object.fromEntries(days.map(d=>{const votes=playerOfTheDay[d.id];
     return [d.id,{...votes,tally:admin?votes.tally:[],fairPlay:fairPlay[d.id],...(d.poll==='closed'?{scores:scoreLines(d,club.players,votes.tally)}:{})}];}));
   const fairPlayVoters=club.fairPlayVoters??[];
-  return response({initialized:true,revision,isAdmin:admin,isOwner:owner,owner:club.players.find(p=>p.userId===club.adminId)?.id??null,admins:club.admins,fairPlayVoters:admin?fairPlayVoters:fairPlayVoters.filter(v=>v===me?.id),teams:club.teams,me:me?.id??null,players:club.players.map(({userId,inviteHash,legacyInviteHash,inviteToken,email,accessEmail,tier,scoringPosition,...p})=>({...p,linked:!!userId,...(admin?{email,accessEmail,tier,scoringPosition}:{})})),days:admin?club.days:club.days.map(({deletion,scoring,...d})=>d),polls,...(admin?{log:club.log??[]}:{})});
+  return response({initialized:true,revision,isAdmin:admin,isOwner:owner,owner:club.players.find(p=>p.userId===club.adminId)?.id??null,admins:club.admins,fairPlayVoters:admin?fairPlayVoters:fairPlayVoters.filter(v=>v===me?.id),teams:club.teams,me:me?.id??null,players:club.players.map(({userId,inviteHash,legacyInviteHash,inviteToken,email,accessEmail,tier,scoringPosition,...p})=>({...p,linked:!!userId,...(admin?{email,accessEmail,tier,scoringPosition}:{})})),days:admin?club.days:club.days.map(({deletion,scoring,...d})=>d),polls,leagues:club.leagues??[],...(admin?{log:club.log??[]}:{})});
 }catch(e){return fail(e);}}
 export async function POST(req:Request){try{
   const origin=req.headers.get('origin');check(!origin||origin===new URL(req.url).origin,'This request must come from the club website.',403);
@@ -228,6 +228,24 @@ export async function POST(req:Request){try{
       check(owner,'Only the club owner can reset voting.',403);
       const day=club.days.find(d=>d.id===body.dayId);check(day,'Match day not found.');check(day.poll!=='ready','Voting has not opened for this match day.');
       day.poll='ready';delete day.scoring;record(club,actor(me),'resetVoting',day);reset=day;
+    }else if(action==='startLeague'){
+      // Ends the current league and starts the next from `start`, with every active player on the team chosen for them.
+      check(owner,'Only the club owner can start a new league.',403);
+      const leagueName=z.string().trim().min(1,'Name the league.').max(40);
+      const input=z.object({name:leagueName,previousName:leagueName.optional(),start:date,teams:z.record(id,team)}).parse(body);
+      const leagues=club.leagues??[],active=club.players.filter(p=>p.active!==false);
+      check(leagues.length||input.previousName,'Name the league that is ending.');
+      check(input.start>(leagues.at(-1)?.start??''),'The new league must start after the current one.');
+      check(!club.days.some(d=>d.date>=input.start&&(isReady(d)||d.rounds.length>0||d.poll!=='ready')),'A matchday on or after the first date is already set up. Choose a later first date.');
+      check(active.every(p=>input.teams[p.id])&&Object.keys(input.teams).every(pid=>active.some(p=>p.id===pid)),'Choose a team for every active player.');
+      check(TEAMS.every(t=>active.some(p=>input.teams[p.id]===t)),'Every team needs at least one player.');
+      const ending=leagues.length?leagues:[{id:crypto.randomUUID(),name:input.previousName!,start:''}];
+      // Team photos are not copied: replacing one deletes the old object, so a past league shows the crest letter.
+      ending[ending.length-1]={...ending[ending.length-1],teams:Object.fromEntries(TEAMS.map(t=>{const {photo,captain,...info}=club.teams[t];return [t,info];})) as Club['teams']};
+      club.leagues=[...ending,{id:crypto.randomUUID(),name:input.name,start:input.start}];
+      for(const p of active){p.team=input.teams[p.id];delete p.loan;}
+      for(const t of TEAMS)delete club.teams[t].captain;
+      club.log=[{id:crypto.randomUUID(),at:new Date().toISOString(),by:actor(me),action:'startLeague' as const,league:input.name},...(club.log??[])].slice(0,LOG_LIMIT);
     }else if(action==='setMatchVideo'){
       const day=club.days.find(d=>d.id===body.dayId);check(day,'Match day not found.');day.videoUrl=videoUrl.parse(body.videoUrl)||null;
     }else if(action==='setRoundVideo'){
