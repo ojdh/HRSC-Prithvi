@@ -115,7 +115,8 @@ export async function POST(req:Request){try{
         check(p.active!==false,'This player has already been removed.');check(owner||!club.admins.includes(p.id),'Only the club owner can remove an admin.',403);
         check(!club.days.some(d=>d.poll==='open'&&d.roster.some(r=>r.id===p.id)),'Close voting for this player’s match day before removing them.');
         p.active=false;club.admins=club.admins.filter(a=>a!==p.id);dropCaptaincy(club,p);
-        if(p.accessEmail)access={change:{remove:p.accessEmail},apply:()=>{p.accessEmail=null;}};
+        // A player who keeps their sign-in can still open the club's records, but no squad, board or chat.
+        if(p.accessEmail&&body.keepSignIn!==true)access={change:{remove:p.accessEmail},apply:()=>{p.accessEmail=null;}};
       }else{check(p.active===false,'This player is already on the active roster.');p.active=true;}
     }else if(action==='editTeam'){
       const input=z.object({team,name:z.string().trim().min(1).max(30),letter:z.string().trim().min(1).max(2).transform(s=>s.toUpperCase()),color:z.string().regex(/^#[0-9a-fA-F]{6}$/,'Choose a colour like #1f7a4d.').transform(s=>s.toLowerCase()),motto:z.string().trim().max(60)}).parse(body);
