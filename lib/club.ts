@@ -241,6 +241,17 @@ export function averageStatPoints(days:Pick<Day,'id'|'poll'>[],polls:Record<stri
     const total=totals.get(s.candidate)??{matchdays:0,points:0};total.matchdays++;total.points+=s.points;totals.set(s.candidate,total);}
   return [...totals].map(([candidate,t])=>({candidate,matchdays:t.matchdays,average:t.points/t.matchdays})).sort((a,b)=>b.average-a.average||b.matchdays-a.matchdays);
 }
+// Each player's stat points added up over the closed matchdays of each league, with a total across all of them, highest
+// total first. A league a player was never scored in counts as 0.
+export type LeaguePointsLine = {candidate:string;byLeague:Record<string,number>;total:number};
+export function pointsByLeague(leagues:League[],days:Pick<Day,'id'|'date'|'poll'>[],polls:Record<string,{scores?:CombinedScore[]}>):LeaguePointsLine[]{
+  const lines=new Map<string,LeaguePointsLine>();
+  for(const day of days.filter(d=>d.poll==='closed')){const league=leagueOf(leagues,day.date).id;
+    for(const s of polls[day.id]?.scores??[]){
+      const line=lines.get(s.candidate)??{candidate:s.candidate,byLeague:Object.fromEntries(leagues.map(l=>[l.id,0])),total:0};
+      line.byLeague[league]+=s.points;line.total+=s.points;lines.set(s.candidate,line);}}
+  return [...lines.values()].sort((a,b)=>b.total-a.total);
+}
 // A player's stat points on each closed matchday they were scored on, oldest first.
 export function pointsByMatchday(days:Pick<Day,'id'|'date'|'poll'>[],polls:Record<string,{scores?:CombinedScore[]}>,player:string){
   return days.filter(d=>d.poll==='closed').sort((a,b)=>a.date.localeCompare(b.date)).flatMap(d=>{const line=polls[d.id]?.scores?.find(s=>s.candidate===player);return line?[{date:d.date,points:line.points}]:[];});
