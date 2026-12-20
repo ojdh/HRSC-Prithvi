@@ -1,6 +1,6 @@
 import {TEAMS,type Team} from './club';
 // The app's address: which page is open, and the day, section, team and player card shown on it.
-export const VIEWS=['overview','matchdays','standings','teams','profile'] as const;
+export const VIEWS=['overview','matchdays','standings','stats','teams','profile'] as const;
 export type View=typeof VIEWS[number];
 export type Route={view:View;day?:string;tab?:string;team?:Team;player?:string};
 // The sections a page can open on; the first is its default.

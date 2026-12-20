@@ -120,6 +120,19 @@ export function teamStats(days:Day[]){
   }
   return stats.sort((a,b)=>b.points-a.points||b.gd-a.gd||b.gf-a.gf);
 }
+// Team points each player earned in the games they played: 3 for a win and 1 for a draw for the team they were on that day,
+// in each league and across all of them, highest total first. teams lists the teams they earned them for in each league,
+// so a player who moved or went on loan keeps the points they won for their old team.
+export type PlayerTeamPointsLine = {candidate:string;byLeague:Record<string,number>;teams:Record<string,Team[]>;total:number};
+export function teamPointsByPlayer(leagues:League[],days:Day[]):PlayerTeamPointsLine[]{
+  const lines=new Map<string,PlayerTeamPointsLine>();
+  for(const d of days){const league=leagueOf(leagues,d.date).id;
+    for(const r of d.rounds)for(const pid of r.lineup){const team=d.roster.find(x=>x.id===pid)?.team;if(team!==r.a&&team!==r.b)continue;
+      const f=team===r.a?r.scoreA:r.scoreB,o=team===r.a?r.scoreB:r.scoreA,points=f>o?3:f===o?1:0;
+      const line=lines.get(pid)??{candidate:pid,byLeague:Object.fromEntries(leagues.map(l=>[l.id,0])),teams:Object.fromEntries(leagues.map(l=>[l.id,[] as Team[]])),total:0};
+      line.byLeague[league]+=points;line.total+=points;if(!line.teams[league].includes(team))line.teams[league].push(team);lines.set(pid,line);}}
+  return [...lines.values()].sort((a,b)=>b.total-a.total);
+}
 // A team's place in a ranked table, shared by teams level on points, goal difference and goals; null before it has played.
 export function tablePosition(table:ReturnType<typeof teamStats>,team:Team){const s=table.find(x=>x.team===team);return s?.played?table.findIndex(x=>x.points===s.points&&x.gd===s.gd&&x.gf===s.gf)+1:null;}
 // attended counts played matchdays (at least one round) the player was marked attending; attendance is that share as a whole percent.

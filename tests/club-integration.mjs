@@ -487,6 +487,13 @@ try{
   ok(formation.runArrow({x:0.5,y:0.5},{x:0.5,y:0.5})===null&&formation.runArrow({x:0.5,y:0.5},{x:0.5,y:0.51}).line[3]===52.5,'no arrow is drawn onto the player itself, and a short arrow is all head');
   ok(parsed('?view=teams&team=purple')===JSON.stringify({view:'teams'})&&parsed('?view=nowhere&day=x')===JSON.stringify({view:'overview'}),'unknown teams and pages fall back');
   ok(parsed('?view=profile&tab=bogus&day=d1')===JSON.stringify({view:'profile'})&&parsed('?view=matchdays&tab=log')===JSON.stringify({view:'matchdays'})&&parsed('?view=standings&day=x&tab=log&team=red')===JSON.stringify({view:'standings'}),'parameters a page does not use are dropped');
+  // Team points per player: 3 a win and 1 a draw for the team they were on that day, kept when they move team.
+  {const round=(a,b,scoreA,scoreB,lineup)=>({a,b,scoreA,scoreB,goals:[],lineup}),day=(date,roster,rounds)=>({id:date,date,roster,rounds});
+  const leagues=[{id:'l1',name:'League 1',start:''},{id:'l2',name:'League 2',start:'2026-12-20'}];
+  const days=[day('2026-12-13',[{id:'ann',team:'white'},{id:'bo',team:'red'}],[round('white','red',2,0,['ann','bo']),round('red','black',1,1,['bo'])]),
+    day('2026-12-20',[{id:'ann',team:'red'},{id:'bo',team:'red'}],[round('red','white',3,1,['ann']),round('black','red',2,2,['ann','bo'])])];
+  ok(JSON.stringify(model.teamPointsByPlayer(leagues,days))==='[{"candidate":"ann","byLeague":{"l1":3,"l2":4},"teams":{"l1":["white"],"l2":["red"]},"total":7},{"candidate":"bo","byLeague":{"l1":1,"l2":1},"teams":{"l1":["red"],"l2":["red"]},"total":2}]','team points follow the player across a move, with the team they earned them for in each league, highest total first');}
+  ok(parsed('?view=stats')===JSON.stringify({view:'stats'}),'the Stats page has its own address');
   ok(parsed('?player=p9&invite_error=1')===JSON.stringify({view:'overview',player:'p9'}),'a player card opens over any page; other parameters are ignored');
   ok(model.embedVideo('https://youtu.be/dQw4w9WgXcQ')==='https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ'&&!model.isVideoUrl('http://youtube.com/x')&&model.isVideoUrl('https://vimeo.com/1')&&model.weeklyDates('2026-09-13','2026-11-29').length===12,'video links and weekly dates');
   // Player of the season: each closed day's top three scores earn 3, 2 and 1 points; ties share a place, and a zero score earns nothing.
