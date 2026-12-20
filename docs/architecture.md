@@ -136,15 +136,48 @@ A request for `/` goes straight to the Worker, which renders the homepage. `app/
 
 ### 4.4 API route
 
-Every API handler runs these checks before it touches storage:
+Write handlers (every `POST` and `DELETE`) and read handlers (every `GET`) check different things. The order also differs by route, so the tables list each handler. In both, R2 is reached only through `lib/r2-budget.ts`, and only after every check listed for that handler has passed.
 
-1. **Origin check** on writes: a `POST` or `DELETE` from another origin gets 403.
-2. **Size check** before the body is read: `Content-Length` limits, and `lib/server-forms.ts` enforces the limit while streaming so an understated header cannot get past it.
-3. **Identity**: `getUser()` from `app/auth.ts`. No user means 401.
-4. **Club and role**: `readClub()` loads the club document, then `role(club, user.userId)` or `boardViewer()` decides what the user may do (section 5).
-5. **Validation**: zod schemas in `app/api/club/route.ts`, or the checks in the `lib/server-*.ts` helpers.
-6. **Storage**: D1 writes, and R2 only through `lib/r2-budget.ts`, only after steps 1 to 5 pass.
-7. **Errors**: a `ClubError` carries its own message and HTTP status. Anything else is logged without user content and returned as a generic 503.
+Terms used in the tables:
+
+1. **Origin**: a request whose `Origin` header is not the site's own gets 403. `POST /api/club` also accepts a request with no `Origin` header; the other writes require it.
+2. **Identity**: `getUser()` from `app/auth.ts`. No user means 401.
+3. **Viewer**: `boardViewer()` in `lib/server-board.ts` runs identity, loads the club with `readClub()`, and requires the owner or an active player (403).
+4. **Body limit**: `readForm()` or `readJson()` in `lib/server-forms.ts` check `Content-Length` and count bytes while streaming, so an understated header cannot get past them (413). Handlers marked "header" check only `Content-Length`, then parse with `req.json()` or `req.formData()`.
+5. **Role**: `role(club, user.userId)` decides what the user may do (section 5).
+
+Write handlers:
+
+| Handler | Checks, in order |
+|---|---|
+| `POST /api/club` | Origin, header under 100 KB, identity, body parse, club, role and zod per action |
+| `POST /api/photo` | Origin, identity, header under 2.3 MB, club, role, `readImage` (2 MB) |
+| `DELETE /api/photo` | Origin, identity, club, role (admin, or own photo) |
+| `POST /api/video` | Origin, identity, header under 25 MB, file (20 MB, type), club, role and field checks |
+| `DELETE /api/video` | Origin, identity, club, key format, admin |
+| `POST /api/board` | Origin, viewer, player profile, body limit, per-action checks |
+| `POST /api/chat` | Origin, content type (415), viewer, player profile, body limit, per-action checks |
+| `POST /api/formation` | Origin, viewer, player profile, body limit, per-action checks |
+| `POST /api/push` | Origin, viewer, player profile, body limit, per-action checks |
+
+Per-action checks are the zod schemas in `app/api/club/route.ts` and the checks in the `lib/server-*.ts` helpers, such as team access, authorship and `readImage`.
+
+Read handlers have no origin check and read no request body:
+
+| Handler | Checks, in order |
+|---|---|
+| `GET /api/club` | Identity (no 401), club, role; see below |
+| `GET /api/photo` | Identity, club, active player (403), key format, R2 read |
+| `GET /api/video` | Identity, club, active player or owner (403), key format, key in use, `Range` (416), R2 read |
+| `GET /api/board/image` | Viewer, key format, photo's team from D1, team access, R2 read |
+| `GET /api/chat/image` | Viewer, photo's chat from D1, chat access, R2 read |
+| `GET /api/board`, `/api/chat`, `/api/formation` | Viewer, team or chat access, D1 read |
+| `GET /api/push` | Viewer, player profile (403), D1 read |
+| `GET /join` | Club, invitation token, redirect |
+
+`GET /api/club` never returns 401. With no club it returns the empty club; with no user, or a user who is neither a player nor the owner, it returns the empty club plus any pending invitation. Members get the club, with fields filtered by role. `GET /join` does not call `getUser()`: Access guards the path, and the handler only sets the invitation cookie (section 4.6).
+
+Errors: a `ClubError` carries its own message and HTTP status. In the JSON handlers anything else is returned as a generic 503, logged first without user content by every one except `DELETE /api/photo`. The `GET` handlers that serve R2 objects (photo, video, board image, chat image) return plain text with the status only, and `GET /join` returns 503 on any error.
 
 ### 4.5 How identity reaches handlers
 
