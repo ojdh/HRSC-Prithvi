@@ -211,6 +211,7 @@ footer{color:var(--muted);font-size:.9rem;margin-top:48px;border-top:1px solid v
   <li><strong>Login method:</strong> One-time PIN. Cloudflare emails a short code that works once, so nobody needs a password.</li>
   <li><strong>Rule group "Club members":</strong> an Include rule with the Emails selector, listing each member's email (under Access controls → Policies → Rule groups).</li>
   <li><strong>Self-hosted application "Prithvi FC members":</strong> protects <code>prithvifc.ca/winterleague</code>, <code>/join</code> and <code>/api</code>. Its policy allows the Club members group.</li>
+  <li><strong>Sign-in length:</strong> the Access policy's Policy session duration is 1 month, which overrides the application and global session lengths, so members sign in about once a month. Removing someone from Club members does not end a session they already have; to cut them off at once, revoke their session under Team &amp; Resources → Users.</li>
 </ul>
 <details><summary>Why only three paths are protected, not the whole site</summary>
 <p>The first draft put Access in front of the whole site. That would have hidden the public club homepage behind a login. It would probably also have broken "Add to Home Screen", because browsers fetch the app manifest without the login cookie. The homepage reads no member data, so nothing is gained by protecting it.</p></details>

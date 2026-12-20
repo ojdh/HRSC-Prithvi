@@ -113,6 +113,7 @@ The old `oai-*` headers are ignored. If the team URL or AUD tag is missing, ever
 - **Login method:** One-time PIN. Cloudflare emails a short code that works once, so nobody needs a password.
 - **Rule group "Club members":** an Include rule with the Emails selector, listing each member's email (under Access controls → Policies → Rule groups).
 - **Self-hosted application "Prithvi FC members":** protects `prithvifc.ca/winterleague`, `/join` and `/api`. Its policy allows the Club members group.
+- **Sign-in length:** the Access policy's Policy session duration is 1 month, which overrides the application and global session lengths, so members sign in about once a month. Removing someone from Club members does not end a session they already have; to cut them off at once, revoke their session under Team & Resources → Users.
 
 <details>
 <summary>Why only three paths are protected, not the whole site</summary>
