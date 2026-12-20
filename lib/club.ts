@@ -120,6 +120,12 @@ export function teamStats(days:Day[]){
   }
   return stats.sort((a,b)=>b.points-a.points||b.gd-a.gd||b.gf-a.gf);
 }
+// Each team's league points (3 a win, 1 a draw) in each league and across all of them, highest total first.
+export function teamPointsByLeague(leagues:League[],days:Day[]){
+  const byLeague=leagues.map(l=>({id:l.id,table:teamStats(leagueDays(leagues,l,days))}));
+  return TEAMS.map(team=>{const points=Object.fromEntries(byLeague.map(l=>[l.id,l.table.find(s=>s.team===team)!.points]));
+    return {team,byLeague:points,total:Object.values(points).reduce((a,b)=>a+b,0)};}).sort((a,b)=>b.total-a.total);
+}
 // A team's place in a ranked table, shared by teams level on points, goal difference and goals; null before it has played.
 export function tablePosition(table:ReturnType<typeof teamStats>,team:Team){const s=table.find(x=>x.team===team);return s?.played?table.findIndex(x=>x.points===s.points&&x.gd===s.gd&&x.gf===s.gf)+1:null;}
 // attended counts played matchdays (at least one round) the player was marked attending; attendance is that share as a whole percent.

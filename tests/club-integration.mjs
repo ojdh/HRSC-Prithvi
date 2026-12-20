@@ -487,6 +487,11 @@ try{
   ok(formation.runArrow({x:0.5,y:0.5},{x:0.5,y:0.5})===null&&formation.runArrow({x:0.5,y:0.5},{x:0.5,y:0.51}).line[3]===52.5,'no arrow is drawn onto the player itself, and a short arrow is all head');
   ok(parsed('?view=teams&team=purple')===JSON.stringify({view:'teams'})&&parsed('?view=nowhere&day=x')===JSON.stringify({view:'overview'}),'unknown teams and pages fall back');
   ok(parsed('?view=profile&tab=bogus&day=d1')===JSON.stringify({view:'profile'})&&parsed('?view=matchdays&tab=log')===JSON.stringify({view:'matchdays'})&&parsed('?view=standings&day=x&tab=log&team=red')===JSON.stringify({view:'standings'}),'parameters a page does not use are dropped');
+  // Team points per league and in total: 3 a win, 1 a draw.
+  {const round=(a,b,scoreA,scoreB)=>({a,b,scoreA,scoreB,goals:[],lineup:[]}),day=(date,rounds)=>({id:date,date,rounds,roster:[]});
+  const leagues=[{id:'l1',name:'League 1',start:''},{id:'l2',name:'League 2',start:'2026-12-20'}];
+  const days=[day('2026-12-13',[round('red','black',2,0),round('black','white',1,1)]),day('2026-12-20',[round('white','red',3,1)])];
+  ok(JSON.stringify(model.teamPointsByLeague(leagues,days))==='[{"team":"white","byLeague":{"l1":1,"l2":3},"total":4},{"team":"red","byLeague":{"l1":3,"l2":0},"total":3},{"team":"black","byLeague":{"l1":1,"l2":0},"total":1}]','team points add up per league and across all leagues, highest total first');}
   ok(parsed('?view=stats')===JSON.stringify({view:'stats'}),'the Stats page has its own address');
   ok(parsed('?player=p9&invite_error=1')===JSON.stringify({view:'overview',player:'p9'}),'a player card opens over any page; other parameters are ignored');
   ok(model.embedVideo('https://youtu.be/dQw4w9WgXcQ')==='https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ'&&!model.isVideoUrl('http://youtube.com/x')&&model.isVideoUrl('https://vimeo.com/1')&&model.weeklyDates('2026-09-13','2026-11-29').length===12,'video links and weekly dates');
