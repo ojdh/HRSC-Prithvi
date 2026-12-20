@@ -511,12 +511,6 @@ try{
   ok(model.averageStatPoints([day('d9','2026-11-01')],{}).length===0,'a closed matchday without score lines adds no averages');
   ok(JSON.stringify(model.pointsByMatchday(days,polls,'ann'))==='[{"date":"2026-10-04","points":30},{"date":"2026-10-11","points":20.5}]','a player\'s stat points on each closed matchday they were scored on, oldest first');
   ok(model.pointsByMatchday(days,polls,'dee').length===0,'a player never scored on a closed matchday has no points to chart');}
-  // Stat points added up per league and in total, from closed matchdays only.
-  {const line=(candidate,points)=>({candidate,score:0,games:1,goals:0,assists:0,conceded:null,points,votes:0}),day=(id,date,poll='closed')=>({id,date,poll});
-  const leagues=[{id:'l1',name:'League 1',start:''},{id:'l2',name:'League 2',start:'2026-12-20'}];
-  const days=[day('a','2026-11-29'),day('b','2026-12-13'),day('c','2026-12-20'),day('d','2026-12-27','open')];
-  const polls={a:{scores:[line('ann',20),line('bo',14)]},b:{scores:[line('ann',10.5)]},c:{scores:[line('bo',30),line('cy',-2)]},d:{scores:[line('ann',100)]}};
-  ok(JSON.stringify(model.pointsByLeague(leagues,days,polls))==='[{"candidate":"bo","byLeague":{"l1":14,"l2":30},"total":44},{"candidate":"ann","byLeague":{"l1":30.5,"l2":0},"total":30.5},{"candidate":"cy","byLeague":{"l1":0,"l2":-2},"total":-2}]','stat points add up per league and in total over closed matchdays, highest total first, with 0 for a league a player was not scored in');}
   const played=(id,roster)=>({id,date:'2026-09-06',start:'07:00',end:'08:30',roster,opening:['red','black'],firstExit:'red',poll:'ready',rounds:[{id:'r',a:'red',b:'black',scoreA:0,scoreB:0,goals:[],lineup:[],exit:'red',winner:null}]});
   const [regular]=model.playerStats([{id:'p',name:'P',team:'red'}],[played('d1',[{id:'p',team:'red'}]),played('d2',[]),{...played('d3',[{id:'p',team:'red'}]),rounds:[]}]);
   ok(regular.attended===1&&regular.attendance===50,'attendance counts played matchdays only');

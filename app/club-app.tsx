@@ -19,7 +19,7 @@ import { splitLinks,youtubeIds } from '@/lib/links';
 import { parseRoute,routeSearch,normalizeRoute,type Route,type View } from '@/lib/routes';
 import { FORMATION_LIMITS,LONG_PRESS,PITCH,PITCH_MARKINGS,RUN_KINDS,addSlot,aimStart,canAdd,clearRuns,hasRuns,initials,nudge,pointerSpot,pressIntent,removeSlot,runArrow,setRun,shareFileName,unplaced,type Formation,type FormationSlot,type PitchPoint,type RunKind } from '@/lib/formation';
 import { formationImage } from './formation-image';
-import { TEAMS,DEFAULT_TEAMS,TIERS,SCORING_POSITIONS,voteCandidates,dayScores,pointsFormula,scoringOf,bestPlayers,playerOfTheSeason,averageStatPoints,pointsByMatchday,pointsByLeague,teamPointsByPlayer,type ScoringPosition,type Tier,type CombinedScore,teamStyle,emptyClub,teamStats,playerStats,nextMatch,dateLabel,timeLabel,isReady,currentDay,clubToday,ageFrom,isBirthMonth,embedVideo,weeklyDates,validDate,teamsWithout,MAX_SERIES_DAYS,freshDraft,draftKey,gameClock,roundPayload,carriedKeepers,type Keepers,isPlayed,DELETION_APPROVALS,leaguesOf,leagueOf,leagueDays,type League,awardWinners,pastMatchdays,homeAction,dayWinners,tablePosition,matchdaySections,defaultSection,dateStrip,type MatchdaySection,BOARD_LIMITS,BOARD_REACTIONS,type BoardPage,type BoardPost,type BoardReaction,type BoardReactions,ADMIN_CHAT,CHAT_LIMITS,type ChatRoom,type ChatMessage,type ChatPage,type GameDraft,type LogEntry,type LogAction,type RoundSnapshot,type Team,type TeamInfo,type Player,type Round,type ReadyDay,type Goal as GoalEntry,type PublicClub,type Day } from '@/lib/club';
+import { TEAMS,DEFAULT_TEAMS,TIERS,SCORING_POSITIONS,voteCandidates,dayScores,pointsFormula,scoringOf,bestPlayers,playerOfTheSeason,averageStatPoints,pointsByMatchday,teamPointsByPlayer,type ScoringPosition,type Tier,type CombinedScore,teamStyle,emptyClub,teamStats,playerStats,nextMatch,dateLabel,timeLabel,isReady,currentDay,clubToday,ageFrom,isBirthMonth,embedVideo,weeklyDates,validDate,teamsWithout,MAX_SERIES_DAYS,freshDraft,draftKey,gameClock,roundPayload,carriedKeepers,type Keepers,isPlayed,DELETION_APPROVALS,leaguesOf,leagueOf,leagueDays,type League,awardWinners,pastMatchdays,homeAction,dayWinners,tablePosition,matchdaySections,defaultSection,dateStrip,type MatchdaySection,BOARD_LIMITS,BOARD_REACTIONS,type BoardPage,type BoardPost,type BoardReaction,type BoardReactions,ADMIN_CHAT,CHAT_LIMITS,type ChatRoom,type ChatMessage,type ChatPage,type GameDraft,type LogEntry,type LogAction,type RoundSnapshot,type Team,type TeamInfo,type Player,type Round,type ReadyDay,type Goal as GoalEntry,type PublicClub,type Day } from '@/lib/club';
 
 // The league table's columns as [heading, full name]; short headings keep the table within a phone's width.
 const NAV:readonly (readonly [View,string,typeof House])[]=[['overview','Home',House],['matchdays','Matchdays',CalendarDays],['standings','Table',Trophy],['stats','Stats',ChartColumn],['teams','Teams',Shield],['profile','Me',UserRound]];
@@ -547,11 +547,10 @@ function LeagueTable({teams}:{teams:ReturnType<typeof teamStats>}){const teamInf
     <TableBody>{rows.map(s=><TableRow key={s.team} className="row-link" onClick={()=>open.team(s.team)}><TableCell>{tablePosition(teams,s.team)??'—'}</TableCell><TableCell><div className="cell-team"><Crest team={s.team}/><TeamLink team={s.team}/></div></TableCell><TableCell>{s.played}</TableCell><TableCell className="wins-cell">{s.points}</TableCell><TableCell>{s.wins}</TableCell><TableCell>{s.draws}</TableCell><TableCell>{s.losses}</TableCell><TableCell>{s.gf}</TableCell><TableCell>{s.ga}</TableCell><TableCell>{s.gd>0?'+':''}{s.gd}</TableCell><TableCell><div className="whitespace-nowrap">{s.form.slice(-5).map((f,i)=><span className={'form-dot '+f} key={i}>{f}</span>)}{!s.form.length?'—':''}</div></TableCell><TableCell><ChevronRight className="row-chevron" size={16} aria-hidden="true"/></TableCell></TableRow>)}</TableBody></Table></div>
     <p className="table-note">Points (3 for a win, 1 for a draw), then goal difference, then goals scored.</p></>
 }
-// Every league's points in one place: the team points and stat points each player earned, per league and in total.
+// Every league's points in one place: the team points each player earned, per league and in total, with their goals, assists and player of the season points.
 function StatsPage({data}:{data:PublicClub}){const leagues=leaguesOf(data.leagues);
   return <div className="rise"><div className="page-heading"><div><div className="eyebrow">ALL LEAGUES / STATS</div><h1>Club stats</h1><p className="page-intro">Points from this league and the ones before it.</p></div></div>
-    <TableSection title="Team points by player"><TeamPointsTable data={data} leagues={leagues}/></TableSection>
-    <TableSection title="Points by league"><LeaguePointsTable data={data} leagues={leagues}/></TableSection></div>
+    <TableSection title="Team points by player"><TeamPointsTable data={data} leagues={leagues}/></TableSection></div>
 }
 // The team points each player earned in the games they played, per league with the team they played for, and in total.
 function TeamPointsTable({data,leagues}:{data:PublicClub;leagues:League[]}){
@@ -567,17 +566,6 @@ function TeamPointsTable({data,leagues}:{data:PublicClub;leagues:League[]}){
 }
 // A league's name shortened for a phone's column header: each word's first letter, numbers kept whole (League 2 → L2).
 const leagueInitials=(name:string)=>name.split(/\s+/).map(w=>/^\d+$/.test(w)?w:w[0]).join('').toUpperCase();
-// Each player's stat points added up in each league, oldest league first, and their total, highest total first.
-function LeaguePointsTable({data,leagues}:{data:PublicClub;leagues:League[]}){
-  const stats=playerStats(data.players,data.days),season=playerOfTheSeason(data.days,data.polls),num=(n:number)=>(Math.round(n*10)/10).toFixed(1);
-  const lines=pointsByLeague(leagues,data.days,data.polls).map(l=>{const s=stats.find(x=>x.id===l.candidate);return {...l,goals:s?.goals??0,assists:s?.assists??0,season:season.find(x=>x.candidate===l.candidate)?.points??0}}),name=(id:string)=>data.players.find(p=>p.id===id)?.name??'';
-  const {rows,head}=useSortedRows(lines,{rank:l=>rankOf(lines,l,x=>x.total),player:l=>name(l.candidate),...Object.fromEntries(leagues.map(lg=>['league:'+lg.id,(l:typeof lines[number])=>l.byLeague[lg.id]])),total:l=>l.total,goals:l=>l.goals,assists:l=>l.assists,season:l=>l.season});
-  return <section className="panel"><p className="subtle mb-4">Each player’s stat points added up over every matchday of each league whose voting has closed, and their total across all leagues, with their goals, assists and player of the season points across all leagues.</p>
-    {lines.length?<div className="table-wrap"><Table className="player-table league-points-table"><TableHeader><TableRow>{head('rank','#')}{head('player','Player',undefined,'player-cell')}{leagues.map(lg=>head('league:'+lg.id,<><span className="wide-label">{lg.name}</span><span className="narrow-label">{leagueInitials(lg.name)}</span></>,lg.name+' stat points'))}{head('total','Total','Total stat points')}{head('goals','G','Goals, all leagues')}{head('assists','A','Assists, all leagues')}{head('season','POTS','Player of the season points, all leagues')}</TableRow></TableHeader>
-      <TableBody>{rows.map(l=><TableRow key={l.candidate}><TableCell>{rankOf(lines,l,x=>x.total)}</TableCell><TableCell className="player-cell"><PlayerLink id={l.candidate} players={data.players} fallback="Former player"/></TableCell>{leagues.map(lg=><TableCell key={lg.id}>{num(l.byLeague[lg.id])}</TableCell>)}<TableCell><span className="wins-cell">{num(l.total)}</span></TableCell><TableCell>{l.goals}</TableCell><TableCell>{l.assists}</TableCell><TableCell>{l.season}</TableCell></TableRow>)}</TableBody></Table></div>
-      :<p className="help">Points appear once a matchday’s voting closes.</p>}
-  </section>
-}
 // Each player's stat points averaged over the closed matchdays in the period, highest first.
 function AverageTable({data,days}:{data:PublicClub;days:Day[]}){
   const lines=averageStatPoints(days,data.polls),name=(id:string)=>data.players.find(p=>p.id===id)?.name??'';
